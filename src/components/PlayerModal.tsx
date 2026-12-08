@@ -22,6 +22,30 @@ type Rotation = 0 | 90 | 180 | 270
 const ROTATIONS: Rotation[] = [0, 90, 180, 270]
 const CONTROLS_TIMEOUT_MS = 3000
 
+// Mở player là im tiếng: stream IPTV thường nổ âm thanh full-scale, và trình duyệt
+// chỉ cho autoplay khi video đã muted. Người xem tự bật tiếng bằng nút loa.
+const VOLUME_KEY = 'm3u-hub.volume'
+const DEFAULT_VOLUME = 0.6
+
+function storedVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY)
+    const value = raw === null ? Number.NaN : Number(raw)
+    if (Number.isFinite(value) && value > 0 && value <= 1) return value
+  } catch {
+    // Private mode / storage disabled — the default is fine.
+  }
+  return DEFAULT_VOLUME
+}
+
+function rememberVolume(value: number) {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(value))
+  } catch {
+    // Ignore: remembering the level is a nicety, not a requirement.
+  }
+}
+
 const CONTROL =
   'grid h-9 w-9 shrink-0 place-items-center rounded-md border border-white/15 bg-black/55 text-white transition-colors hover:border-white/35 hover:bg-black/75'
 const CONTROL_WIDE =
@@ -39,8 +63,8 @@ export function PlayerModal({ source, onClose }: { source: Source; onClose: () =
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [playing, setPlaying] = useState(false)
-  const [muted, setMuted] = useState(false)
-  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(true)
+  const [volume, setVolume] = useState(DEFAULT_VOLUME)
   const [rotation, setRotation] = useState<Rotation>(0)
   const [fullscreen, setFullscreen] = useState(false)
   const [fsSupported, setFsSupported] = useState(false)
@@ -69,8 +93,21 @@ export function PlayerModal({ source, onClose }: { source: Source; onClose: () =
   const toggleMute = useCallback(() => {
     const video = videoRef.current
     if (!video) return
+    if (video.muted && video.volume === 0) {
+      // Unmuting a zeroed slider would still be silent; restore a usable level.
+      video.volume = storedVolume()
+    }
     video.muted = !video.muted
     setMuted(video.muted)
+  }, [])
+
+  // Start muted on every open, at the volume the viewer used last time.
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.muted = true
+    video.volume = storedVolume()
+    setVolume(video.volume)
   }, [])
 
   const cycleRotation = useCallback(() => {
@@ -441,10 +478,13 @@ export function PlayerModal({ source, onClose }: { source: Source; onClose: () =
                 const next = Number(event.target.value)
                 video.volume = next
                 video.muted = next === 0
+                setVolume(next)
+                setMuted(next === 0)
+                if (next > 0) rememberVolume(next)
                 nudgeControls()
               }}
               aria-label="Âm lượng"
-              className="hidden h-1 w-24 shrink-0 accent-live sm:block"
+              className="h-1 w-14 shrink-0 accent-live sm:w-24"
             />
 
             <span className="ml-auto hidden shrink-0 rounded border border-live/45 bg-live/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-live-text sm:inline">
